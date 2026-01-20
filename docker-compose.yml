@@ -1,0 +1,76 @@
+services:
+  postgres:
+    image: postgres:15
+    container_name: gateway_postgres
+    environment:
+      POSTGRES_DB: payment_gateway
+      POSTGRES_USER: gateway_user
+      POSTGRES_PASSWORD: gateway_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./backend/db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway_user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: gateway_redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: gateway_api
+    ports:
+      - "8000:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.worker
+    container_name: gateway_worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  dashboard:
+    image: node:18
+    container_name: gateway_dashboard
+    working_dir: /app
+    volumes:
+      - ./dashboard:/app
+    command: sh -c "npm init -y && npm install && sleep infinity"
+    ports:
+      - "3000:3000"
+
+  checkout:
+    image: node:18
+    container_name: gateway_checkout
+    working_dir: /app
+    volumes:
+      - ./checkout:/app
+    command: sh -c "npm init -y && npm install && sleep infinity"
+    ports:
+      - "3001:3001"
+
+volumes:
+  pg_data:
